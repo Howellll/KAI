@@ -9,10 +9,11 @@ object AiShortcut {
     const val SAFE = "safe"
     const val SETTINGS = "settings"
     const val EMOJI = "emoji"
+    const val WINTER = "winter"
     const val LEFT = "left"
     const val RIGHT = "right"
 
-    val ALL = listOf(CLIP, SAFE, SETTINGS, EMOJI, RIGHT, LEFT)
+    val ALL = listOf(CLIP, SAFE, SETTINGS, EMOJI, WINTER, RIGHT, LEFT)
 
     /** Известные id без повторов, в сохранённом порядке; чужое и мусор отбрасывается. */
     fun parse(raw: String?): List<String> =

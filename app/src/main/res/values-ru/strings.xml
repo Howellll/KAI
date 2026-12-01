@@ -55,6 +55,7 @@
     <string name="ai_sc_safe">Сейф</string>
     <string name="ai_sc_settings">Настройки KAI</string>
     <string name="ai_sc_emoji">Смайлики</string>
+    <string name="ai_sc_winter">Зимнее оформление</string>
     <string name="ai_sc_left">Следующая модель</string>
     <string name="ai_sc_right">Предыдущая модель</string>
     <string name="ai_sc_clip_off">История буфера выключена</string>
@@ -88,7 +89,7 @@
     <string name="ai_var_text">{{text}}</string>
     <string name="ai_var_instruction">{{instruction}}</string>
     <string name="ai_var_target_lang">{{target_lang}}</string>
-    <string name="ai_fn_spell">Офографию</string>
+    <string name="ai_fn_spell">Орфография</string>
     <string name="ai_fn_translate">Перевести</string>
     <string name="ai_fn_edit">Изменить</string>
     <string name="ai_target_lang_title">Переводить на</string>
@@ -209,6 +210,8 @@
     <string name="st_theme_dark">Тёмная</string>
     <string name="st_theme_light">Светлая</string>
     <string name="st_theme_system">Системная</string>
+    <string name="st_winter">Зимнее оформление</string>
+    <string name="st_winter_hint">На фоне клавиатуры тихо падают снежинки</string>
     <string name="st_zones">Подсветка вероятных букв</string>
     <string name="st_zones_hint">Буквы, которые вы скорее всего нажмёте следующими, слегка подсвечены акцентным цветом - глаз сам ведёт палец к ним, и попадать проще</string>
     <string name="st_accent">Акцентный цвет</string>
@@ -219,7 +222,7 @@
     <string name="st_brightness">Яркость</string>
     <string name="st_custom_color">Свой цвет</string>
     <string name="st_ai_pos">Положение кнопок в строке подсказок</string>
-    <string name="st_ai_pos_hint">Кнопка ИИ / AI (а пока ИИ выключен - кнопка поиска эмодзи) стоит в углу полосы подсказок. В режиме одной рукой эта настройка игнорируется: кнопка идёт за клавишами к той же стороне</string>
+    <string name="st_ai_pos_hint">Кнопка ИИ / AI (а пока ИИ выключен - кнопка поиска эмодзи) стоит в углу полосы подсказок. В режиме для одной руки эта настройка игнорируется: кнопка идёт за клавишами к той же стороне</string>
     <string name="st_left">Слева</string>
     <string name="st_right">Справа</string>
     <string name="st_style">Стиль символов и нижнего ряда</string>
@@ -230,7 +233,7 @@
     <string name="st_width_normal">обычная</string>
     <string name="st_width_hint">Меньше промежутки - шире клавиши. Куда нажимать, не меняется: зоны касания и так закрывают всю клавиатуру</string>
     <string name="st_preview">Увеличенная буква при нажатии</string>
-    <string name="st_onehand_hint">Режим одной рукой: удерживайте 🌐 (или 123, если 🌐 скрыт) и выберите ◀ или ▶. Вернуть во всю ширину - ▣ там же или кнопка сбоку от клавиатуры.</string>
+    <string name="st_onehand_hint">Режим для одной руки: удерживайте 🌐 (или 123, если 🌐 скрыт) и выберите ◀ или ▶. Вернуть во всю ширину - ▣ там же или кнопка сбоку от клавиатуры.</string>
 
     <!-- Настройки: отклик -->
     <string name="st_vibrate">Вибрация</string>

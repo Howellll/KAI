@@ -183,6 +183,11 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
         set(v) { if (field != v) { field = v; layoutKeys(); invalidate() } }
     private val sideRect = RectF()
     var showZones = false
+    /** Зимнее оформление: на фоне (под клавишами) падают маленькие снежинки. */
+    var winter = false
+        set(v) { if (field != v) { field = v; snowAt = 0L; invalidate() } }
+    private val snow = Snow()
+    private var snowAt = 0L
     var showPreview = true
     var heightScale = 1f
         set(v) { if (field != v) { field = v; requestLayout() } }
@@ -364,6 +369,14 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
     private val rect = RectF()
     private val path = Path()
     private val radius = dp(6f)
+    private val snowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    /** Три луча снежинки, по 4 числа на линию: переиспользуем массив, чтобы не создавать мусор на каждом кадре. */
+    private val snowLines = FloatArray(12)
+    /** Снег на светлой теме: белый там не виден, берём бледно-голубой. */
+    private val snowLight = Color.rgb(0x6F, 0x9C, 0xCF)
 
     // ---------- касания ----------
     private class Ptr(val id: Int, var key: Key?, val downX: Float, val downY: Float) {
@@ -1378,6 +1391,7 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
 
     override fun onDraw(c: Canvas) {
         c.drawColor(cBg)
+        if (winter) drawSnow(c) // сразу после фона, до панелей и клавиш: снег остаётся на заднем плане
         when (layout.mode) {
             Mode.EMOJI -> { drawEmoji(c); drawEmojiHeader(c, false); drawTabs(c) }
             Mode.EMOJI_SEARCH -> { drawEmojiHeader(c, true); drawResults(c) }
@@ -1740,6 +1754,34 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
             val label = if (k.kind == KeyKind.LETTER && shift != Shift.OFF) upper(s) else s
             drawCentered(c, label, x + cw / 2, top + h / 2)
         }
+    }
+
+    /**
+     * Снегопад. Анимация живёт только внутри onDraw: пока клавиатура на экране, он просит следующий кадр;
+     * скрыли или отсоединили вид — onDraw не зовут, цикл сам останавливается (батарею не тратим).
+     */
+    private fun drawSnow(c: Canvas) {
+        val now = SystemClock.uptimeMillis()
+        val dt = if (snowAt == 0L) 0f else (now - snowAt) / 1000f
+        snowAt = now
+        snow.resize(width.toFloat(), height.toFloat(), dm.density)
+        snow.step(dt)
+        val base = if (theme.light) snowLight else Color.WHITE
+        for (i in 0 until snow.count) {
+            snowPaint.color = base
+            snowPaint.alpha = (snow.alpha[i] * 255).toInt().coerceIn(0, 255)
+            val r = snow.radius[i]
+            snowPaint.strokeWidth = maxOf(1f, r * 0.3f)
+            for (k in 0 until 3) {
+                val a = snow.angle[i] + k * (Math.PI.toFloat() / 3f)
+                val dx = kotlin.math.cos(a) * r
+                val dy = kotlin.math.sin(a) * r
+                snowLines[k * 4] = snow.x[i] - dx; snowLines[k * 4 + 1] = snow.y[i] - dy
+                snowLines[k * 4 + 2] = snow.x[i] + dx; snowLines[k * 4 + 3] = snow.y[i] + dy
+            }
+            c.drawLines(snowLines, snowPaint)
+        }
+        postInvalidateOnAnimation()
     }
 
     private fun drawZones(c: Canvas) {
@@ -2167,6 +2209,7 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
         AiShortcut.SAFE -> R.string.ai_sc_safe
         AiShortcut.SETTINGS -> R.string.ai_sc_settings
         AiShortcut.EMOJI -> R.string.ai_sc_emoji
+        AiShortcut.WINTER -> R.string.ai_sc_winter
         AiShortcut.LEFT -> R.string.ai_sc_left
         else -> R.string.ai_sc_right
     })
@@ -2184,6 +2227,13 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
                     val a = i * Math.PI / 4
                     val ca = Math.cos(a).toFloat(); val sa = Math.sin(a).toFloat()
                     c.drawLine(cx + ca * r * 0.85f, cy + sa * r * 0.85f, cx + ca * r * 1.1f, cy + sa * r * 1.1f, stroke)
+                }
+            }
+            AiShortcut.WINTER -> { // снежинка: три пересекающиеся линии
+                for (k in 0 until 3) {
+                    val a = Math.PI / 2 + k * Math.PI / 3
+                    val dx = Math.cos(a).toFloat() * r * 1.1f; val dy = Math.sin(a).toFloat() * r * 1.1f
+                    c.drawLine(cx - dx, cy - dy, cx + dx, cy + dy, stroke)
                 }
             }
             AiShortcut.LEFT, AiShortcut.RIGHT -> {

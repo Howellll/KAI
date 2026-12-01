@@ -31,6 +31,8 @@ class AiSideTest {
         assertEquals(listOf("clip", "safe"), AiShortcut.parse("clip, safe,clip,bogus,"))
         assertEquals(emptyList<String>(), AiShortcut.parse(null))
         assertEquals("clip,left", AiShortcut.join(listOf("clip", "x", "left", "clip")))
-        assertEquals(6, AiShortcut.ALL.distinct().size)
+        assertEquals(7, AiShortcut.ALL.distinct().size)
+        assertTrue(AiShortcut.WINTER in AiShortcut.ALL)
+        assertEquals(listOf("winter", "clip"), AiShortcut.parse("winter,clip"))
     }
 }

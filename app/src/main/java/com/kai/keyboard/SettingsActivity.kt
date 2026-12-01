@@ -332,6 +332,8 @@ class SettingsActivity : Activity() {
         item("look", "тема светлая тёмная чёрная theme light dark black") { themeChooser() }
         sw("look", getString(R.string.st_zones), getString(R.string.st_zones_hint), "зоны отладка акцент точность zones debug accent accuracy",
             { prefs.showZones }) { prefs.showZones = it }
+        sw("look", getString(R.string.st_winter), getString(R.string.st_winter_hint), "зима зимнее оформление снег снежинки новый год winter snow snowflakes",
+            { prefs.winter }) { prefs.winter = it }
         item("look", "акцентный цвет акцент accent colour color") { accentChooser() }
         item("look", "положение кнопок ии ai смайлик слева справа край эмодзи position buttons emoji left right corner") { aiKeySideChooser() }
         item("look", "стиль символов нижнего ряда запятая style symbols bottom row comma") { styleChooser() }

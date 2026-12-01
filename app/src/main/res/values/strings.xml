@@ -55,6 +55,7 @@
     <string name="ai_sc_safe">Safe</string>
     <string name="ai_sc_settings">KAI settings</string>
     <string name="ai_sc_emoji">Emoji</string>
+    <string name="ai_sc_winter">Winter theme</string>
     <string name="ai_sc_left">Next model</string>
     <string name="ai_sc_right">Previous model</string>
     <string name="ai_sc_clip_off">Clipboard history is off</string>
@@ -209,6 +210,8 @@
     <string name="st_theme_dark">Dark</string>
     <string name="st_theme_light">Light</string>
     <string name="st_theme_system">System</string>
+    <string name="st_winter">Winter theme</string>
+    <string name="st_winter_hint">Snowflakes softly fall in the background of the keyboard</string>
     <string name="st_zones">Highlighting of likely letters</string>
     <string name="st_zones_hint">The letters you are most likely to press next are faintly highlighted in the accent colour - the eye leads the finger to them, so hitting them is easier</string>
     <string name="st_accent">Accent colour</string>

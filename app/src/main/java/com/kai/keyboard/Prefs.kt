@@ -35,6 +35,8 @@ class Prefs(ctx: Context) {
     var preview: Boolean get() = b(PREVIEW, true); set(v) = setB(PREVIEW, v)
     var swipe: Boolean get() = b(SWIPE, true); set(v) = setB(SWIPE, v)
     var showZones: Boolean get() = b(ZONES, true); set(v) = setB(ZONES, v)
+    /** Зимнее оформление: падающий снег на фоне клавиатуры. Выключено по умолчанию. */
+    var winter: Boolean get() = b(WINTER, false); set(v) = setB(WINTER, v)
     var altStyle: Boolean get() = b(ALT_STYLE, true); set(v) = setB(ALT_STYLE, v)
     /** Стиль 3: стиль 2 с 🌐 между точкой и Enter, № рядом с # и цифрами с 5 на н…х (только при altStyle). По умолчанию включён. */
     var style3: Boolean get() = b(STYLE3, true) && altStyle; set(v) = setB(STYLE3, v)
@@ -265,7 +267,7 @@ class Prefs(ctx: Context) {
 
     fun exportSettings(): Map<String, Any> = linkedMapOf(
         VIBRATE to vibrate, SOUND to sound, AUTOCAP to autocap, SUGGESTIONS to suggestions, SMART to smartTargets,
-        LEARN to learn, DOUBLE_SPACE to doubleSpace, PREVIEW to preview, SWIPE to swipe, ZONES to showZones,
+        LEARN to learn, DOUBLE_SPACE to doubleSpace, PREVIEW to preview, SWIPE to swipe, ZONES to showZones, WINTER to winter,
         ALT_STYLE to altStyle, CLIP_HISTORY to clipHistory, LANG_SWIPE to langSwipe, EMOJI_SUGGEST to emojiSuggest,
         NUMBER_ROW to numberRow, LP_SYMBOLS to lpSymbols, CLIP_BOTTOM_KEY to clipBottomKey,
         AI_KEY_RIGHT to aiKeyRight, REORDER to reorder,
@@ -366,6 +368,7 @@ class Prefs(ctx: Context) {
         const val DOUBLE_SPACE = "double_space"
         const val PREVIEW = "preview"
         const val ZONES = "zones"
+        const val WINTER = "winter"
         const val SWIPE = "swipe"
         const val ALT_STYLE = "alt_style"
         const val STYLE3 = "style3"

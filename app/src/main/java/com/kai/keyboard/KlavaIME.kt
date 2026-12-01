@@ -596,6 +596,7 @@ class KlavaIME : InputMethodService(), KeyboardView.Listener {
             deleteWordPauseMs = prefs.deleteWordPause
             langSwipe = prefs.langSwipe
             showZones = prefs.showZones
+            winter = prefs.winter
             heightScale = prefs.height / 100f
             keyGapDp = prefs.keyGap / 2f
             numberRow = prefs.numberRow
@@ -1724,6 +1725,8 @@ class KlavaIME : InputMethodService(), KeyboardView.Listener {
             AiShortcut.CLIP -> if (clipKey()) setMode(Mode.CLIPBOARD) else toast(getString(R.string.ai_sc_clip_off))
             AiShortcut.SAFE -> openSafe()
             AiShortcut.EMOJI -> setMode(Mode.EMOJI)
+            // Настройка меняется — prefsListener сам обновит вид и перерисует клавиатуру.
+            AiShortcut.WINTER -> prefs.winter = !prefs.winter
             AiShortcut.SETTINGS -> startActivity(android.content.Intent(this, SettingsActivity::class.java)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         }
