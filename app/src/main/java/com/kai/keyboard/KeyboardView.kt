@@ -132,6 +132,8 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
          * -1 — вернуть обратно все столбцы. Выбор владельца сохраняется.
          */
         fun onAiSolo(tab: Int, col: Int)
+        /** Последняя реально показанная модель формы ИИ: вкладка и столбец (-1 — обычная вкладка). */
+        fun onAiShown(tab: Int, col: Int)
         /** Боковые шорткаты формы (режим одного столбца) изменились: [right] — правая сторона, [ids] — id из [AiShortcut]. */
         fun onAiSideChanged(right: Boolean, ids: List<String>)
         /** Нажат боковой шорткат (буфер, сейф, настройки, смайлики); листание модели view делает сам. */
@@ -151,7 +153,7 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
                 cancelTones()
                 cancelLong()
                 cancelClipPreview()
-                if (field.mode == Mode.AI || v.mode == Mode.AI) {
+                if (wasAi || v.mode == Mode.AI) {
                     aiScroller.forceFinished(true)
                     resetAiScroll()
                     cancelAiHold()
@@ -213,7 +215,6 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
             field = v
             aiFlatCache = null
             aiTab = aiTab.coerceIn(0, maxOf(0, v.size - 1))
-            aiSync()
             resetAiScroll()
             aiOffset = 0f
             invalidate()
@@ -228,6 +229,7 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
         set(v) { field = v; invalidate() }
     /** Какая сторона показывает окно выбора шортката (-1 — никакая). */
     private var aiPopupSide = -1
+    private var aiPopupScroll = 0f
     var aiActions: List<String> = emptyList()
         set(v) { field = v; resetAiScroll(); invalidate() }
     /**
@@ -242,7 +244,36 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
      * -1 — показывать все. Один столбец встаёт по центру, второй убирается.
      */
     var aiSoloCols: List<Int> = emptyList()
-        set(v) { field = v; aiSync(); resetAiScroll(); invalidate() }
+        set(v) { field = v; resetAiScroll(); invalidate() }
+
+    /** Применить solo из жеста, не меняя позицию восстановления отдельно. */
+    fun selectAiSolo(v: List<Int>, tab: Int) {
+        aiSoloCols = v
+        aiTab = tab
+        aiSync()
+        aiFlat().getOrNull(aiPosSafe())?.let { listener.onAiShown(it.first, it.second) }
+        invalidate()
+    }
+
+    /** Восстановить последнюю реально показанную модель независимо от solo. */
+    fun restoreAiShown(tab: Int, col: Int) {
+        if (aiTabs.isEmpty()) return
+        aiTab = tab.coerceIn(aiTabs.indices)
+        if (aiSoloOn()) {
+            val flat = aiFlat()
+            val exact = flat.indexOf(aiTab to col)
+            val sameTab = flat.indexOfFirst { it.first == aiTab }
+            aiPos = when {
+                exact >= 0 -> exact
+                sameTab >= 0 -> sameTab
+                else -> aiPosSafe()
+            }
+            aiTab = flat.getOrNull(aiPosSafe())?.first ?: aiTab
+        }
+        resetAiScroll()
+        aiOffset = 0f; aiSwitchTo = null
+        invalidate()
+    }
     var aiTab = 0
         set(v) {
             val c = if (aiTabs.isEmpty()) 0 else v.coerceIn(0, aiTabs.size - 1)
@@ -415,6 +446,8 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
         var aiSide = -1
         var aiSideIdx = -1
         var aiPop = false
+        var aiPopScrolled = false
+        var aiPopDownScroll = 0f
         var searchBar = false
         var results = false
         var pressedEmoji: String? = null
@@ -677,6 +710,12 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
             ptrs.add(p); invalidate(); return
         }
         if (layout.mode == Mode.AI) {
+            // Второй палец не должен менять цель перехода, которым уже управляет первый.
+            if (ptrs.any { it.aiPanel || it.aiHead != -1 }) return
+            if (!aiScroller.isFinished) {
+                aiScroller.forceFinished(true)
+                finishAiSlide()
+            }
             if (!sideRect.isEmpty && sideRect.contains(x, y)) {
                 // Одна рукой в форме ИИ: столбцы стоят по ту же сторону, а пустое место — та же панель.
                 listener.onFeedback(null)
@@ -690,7 +729,10 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
                 p.aiHead = aiDotAt(x)
             } else if (aiSideOn() && (aiPopupSide >= 0 || sideItemAt(x, y) != null)) {
                 p.aiHead = -3
-                if (aiPopupSide >= 0) p.aiPop = true
+                if (aiPopupSide >= 0) {
+                    p.aiPop = true
+                    p.aiPopDownScroll = aiPopupScroll
+                }
                 else {
                     val hit = sideItemAt(x, y)!!
                     p.aiSide = hit.first; p.aiSideIdx = hit.second
@@ -787,6 +829,15 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
 
     private fun move(id: Int, x: Float, y: Float, t: Long = SystemClock.uptimeMillis()) {
         val p = ptrs.firstOrNull { it.id == id } ?: return
+        if (p.aiPop) {
+            val dy = y - p.downY
+            if (!p.aiPopScrolled && popupRect().contains(p.downX, p.downY) && abs(dy) > dp(6f)) p.aiPopScrolled = true
+            if (p.aiPopScrolled) {
+                aiPopupScroll = (p.aiPopDownScroll - dy).coerceIn(0f, aiPopupMaxScroll())
+                invalidate()
+            }
+            return
+        }
         if (p.aiPanel) {
             // Горизонтальное движение — свайп между вкладками, вертикальное — прокрутка списка действий.
             val dx = x - p.downX
@@ -805,7 +856,7 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
             if (p.aiSwiped) {
                 val to = aiSwitchTo
                 aiOffset = when {
-                    to == null -> rubberAi(dx)
+                    to == null || to == cur -> rubberAi(dx)
                     to > cur -> dx.coerceIn(-width.toFloat(), 0f)
                     else -> dx.coerceIn(0f, width.toFloat())
                 }
@@ -2081,7 +2132,7 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
     }.also { aiFlatCache = it }
 
     private fun aiCurIdx() = if (aiSoloOn()) aiPosSafe() else aiTab
-    private fun aiSoloOn() = aiFlat().isNotEmpty() && (aiSoloCols.any { it >= 0 } || aiFlat().size == 1)
+    private fun aiSoloOn() = aiFlat().isNotEmpty() && aiSoloCols.any { it >= 0 }
     private fun aiPosSafe() = aiPos.coerceIn(0, max(0, aiFlat().size - 1))
 
     private fun aiSync() {
@@ -2099,7 +2150,13 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
     private fun aiGoTab(i: Int) {
         if (aiSoloOn()) {
             val k = aiFlat().indexOfFirst { it.first == i }
-            if (k >= 0) { aiPos = k; resetAiScroll() }
+            if (k >= 0) {
+                aiPos = k
+                resetAiScroll()
+                aiFlat().getOrNull(aiPosSafe())?.let { listener.onAiShown(it.first, it.second) }
+            }
+        } else {
+            listener.onAiShown(i, -1)
         }
         aiTab = i
     }
@@ -2108,7 +2165,7 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
         val end = when { to > aiPosSafe() -> -width.toFloat(); to < aiPosSafe() -> width.toFloat(); else -> 0f }
         aiSwitchTo = to
         aiScroller.forceFinished(true)
-        aiScroller.startScroll(0, aiOffset.toInt(), 0, (end - aiOffset).toInt(), 180)
+        aiScroller.startScroll(0, aiOffset.toInt(), 0, (end - aiOffset).toInt(), 280)
         postInvalidateOnAnimation()
     }
 
@@ -2150,10 +2207,13 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
     }
 
     private fun popupIds() = AiShortcut.ALL.filter { it !in sideIds(aiPopupSide) }
+    private fun popupRowH() = dp(46f)
+    private fun popupMaxH() = (aiBottom() - aiTop() - dp(16f)).coerceAtLeast(popupRowH() + dp(8f))
+    private fun popupContentH() = popupIds().size * popupRowH() + dp(8f)
+    private fun aiPopupMaxScroll() = max(0f, popupContentH() - popupMaxH())
     private fun popupRect(): RectF {
-        val rows = popupIds().size
         val w = min(dp(240f), width - dp(24f))
-        val h = rows * dp(46f) + dp(8f)
+        val h = min(popupContentH(), popupMaxH())
         val cx = aiKbX() + aiKbW() / 2f
         val cy = (aiTop() + aiBottom()) / 2f
         return RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
@@ -2161,11 +2221,14 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
     private fun popupRowAt(x: Float, y: Float): Int? {
         val r = popupRect()
         if (!r.contains(x, y)) return null
-        return ((y - r.top - dp(4f)) / dp(46f)).toInt().takeIf { it in popupIds().indices }
+        val rowY = y - r.top - dp(4f) + aiPopupScroll
+        if (rowY < 0f) return null
+        return (rowY / popupRowH()).toInt().takeIf { it in popupIds().indices }
     }
 
     private fun aiSideUp(p: Ptr, x: Float, y: Float) {
         if (p.aiPop) {
+            if (p.aiPopScrolled) return
             val i = popupRowAt(x, y)
             if (i != null && i == popupRowAt(p.downX, p.downY)) {
                 val s = aiPopupSide
@@ -2174,6 +2237,7 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
                 setSide(s, sideIds(s) + id)
             }
             aiPopupSide = -1
+            aiPopupScroll = 0f
             return
         }
         if (p.aiHeld) return
@@ -2181,7 +2245,7 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
         if (hit != (p.aiSide to p.aiSideIdx)) return
         listener.onFeedback(null)
         val ids = sideShown(hit.first)
-        if (hit.second >= ids.size) { aiPopupSide = hit.first; return }
+        if (hit.second >= ids.size) { aiPopupSide = hit.first; aiPopupScroll = 0f; return }
         when (val id = ids[hit.second]) {
             AiShortcut.LEFT -> pageBy(1)
             AiShortcut.RIGHT -> pageBy(-1)
@@ -2272,12 +2336,15 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
         c.drawRoundRect(r, dp(12f), dp(12f), stroke)
         stroke.color = cText
         text.textAlign = Paint.Align.LEFT
+        c.save()
+        c.clipRect(r)
         popupIds().forEachIndexed { i, id ->
-            val cy = r.top + dp(4f) + i * dp(46f) + dp(23f)
+            val cy = r.top + dp(4f) + i * popupRowH() - aiPopupScroll + dp(23f)
             drawSideIcon(c, id, r.left + dp(30f), cy, dp(10f))
             text.color = cText; text.textSize = spx(15f)
             c.drawText(sideLabel(id), r.left + dp(56f), cy - (text.descent() + text.ascent()) / 2, text)
         }
+        c.restore()
         text.textAlign = Paint.Align.CENTER
     }
 
@@ -2386,10 +2453,8 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
             if (p.done || p.aiScrolled || p.aiSwiped || !ptrs.contains(p) || p.aiHoldCol != p.aiCol) return@Runnable
             p.aiHeld = true
             listener.onFeedback(null)
-            if (aiSoloCols.any { it >= 0 }) {
-                // Уже один столбец: удержание возвращает все столбцы на всех вкладках.
-                for (t in aiSoloCols.indices) if (aiSoloCols[t] >= 0) listener.onAiSolo(t, -1)
-            } else if (aiFullCols(aiTab).size > 1) listener.onAiSolo(aiTab, p.aiCol)
+            if (aiSoloCols.any { it >= 0 }) listener.onAiSolo(-1, -1)
+            else listener.onAiSolo(aiTab, p.aiCol)
             invalidate()
         }
         aiHoldRun = r
@@ -2423,20 +2488,30 @@ class KeyboardView(ctx: Context, private val listener: Listener) : View(ctx) {
                 aiPos = to.coerceIn(0, aiFlat().size - 1)
                 aiTab = aiFlat()[aiPos].first
                 resetAiScroll()
+                aiFlat().getOrNull(aiPos)?.let { listener.onAiShown(it.first, it.second) }
             }
-        } else if (to != null && to != aiTab) aiTab = to
+        } else if (to != null && to != aiTab) {
+            aiTab = to
+            listener.onAiShown(aiTab, -1)
+        }
         invalidate()
     }
 
     private fun cancelAiSlide() {
         if (aiSwitchTo == null && aiOffset == 0f) return
-        animateAiSlide(aiTab)
+        animateAiSlide(aiCurIdx())
     }
 
     private fun animateAiSlide(to: Int) {
+        val cur = aiCurIdx()
+        val end = when {
+            to > cur -> -width.toFloat()
+            to < cur -> width.toFloat()
+            else -> 0f
+        }
         aiSwitchTo = to
         aiScroller.forceFinished(true)
-        aiScroller.startScroll(0, aiOffset.toInt(), 0, (-aiOffset).toInt(), 180)
+        aiScroller.startScroll(0, aiOffset.toInt(), 0, (end - aiOffset).toInt(), 280)
         postInvalidateOnAnimation()
     }
 

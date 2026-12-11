@@ -113,6 +113,12 @@ object Brain : Engine() {
         loadEmoji(app)
     }
 
+    /**
+     * Сейф заведён. Спрашивают и экраны, которые могут открыться раньше клавиатуры (редактор стиля):
+     * пока [init] не звали, ответ — «нет», и кнопка 📋 просто не показывается.
+     */
+    fun safeExists(): Boolean = initialized && runCatching { safe.exists() }.getOrDefault(false)
+
     private var emojiLoading = false
 
     fun loadEmoji(ctx: Context) {

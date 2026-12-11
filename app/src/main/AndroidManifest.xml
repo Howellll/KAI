@@ -39,6 +39,13 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- Свой стиль: визуальный редактор раскладки. -->
+        <activity
+            android:name=".StyleEditorActivity"
+            android:exported="false"
+            android:label="@string/st_editor_title"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Короткое окно отпечатка поверх приложения, когда сейф открывают из клавиатуры. -->
         <activity
             android:name=".SafeUnlockActivity"

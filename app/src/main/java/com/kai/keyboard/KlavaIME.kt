@@ -470,8 +470,10 @@ class KlavaIME : InputMethodService(), KeyboardView.Listener {
         kv = v
         // Ряды и клавиши задаём до первого измерения: у новой вьюхи раскладка пустая, а
         // измерение и отрисовка лезут в rows[0][0] — без этого был IndexOutOfBoundsException.
-        v.layout = Layouts.letters(lang, prefs.altStyle, !prefs.langSwipe, prefs.lpSymbols, prefs.numberRow,
-            style3 = prefs.style3, doubles = prefs.doubleSymbols, clipboard = clipBottomKey())
+        v.layout = lettersLayout()
+        prefs.activeStyle?.let {
+            v.layout = StyleApply.apply(v.layout, it, if (lang == Langs.RU) CustomStyle.RU else CustomStyle.EN)
+        }
         applyLayout()
         return v
     }
@@ -611,12 +613,13 @@ class KlavaIME : InputMethodService(), KeyboardView.Listener {
 
     private val prefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == Prefs.RECENT || key == Prefs.EMOJI_TONES) { recentCache = null; tonesCache = null }
-        if (key == Prefs.LANG || key == Prefs.RECENT || key == Prefs.EMOJI_TONES) return@OnSharedPreferenceChangeListener
+        if (key == Prefs.LANG || key == Prefs.RECENT || key == Prefs.EMOJI_TONES || key == Prefs.AI_LAST_SHOWN) return@OnSharedPreferenceChangeListener
         currentInputEditorInfo?.let { applyInputPrefs(it) }
         applyViewPrefs()
         if (key == Prefs.ALT_STYLE || key == Prefs.LANG_SWIPE || key == Prefs.CLIP_HISTORY || key == Prefs.LP_SYMBOLS ||
             key == Prefs.NUMBER_ROW || key == Prefs.STYLE3 || key == Prefs.DOUBLE_SYMBOLS ||
-            key == Prefs.CLIP_BOTTOM_KEY || key == Prefs.AI_KEY_RIGHT) applyLayout()
+            key == Prefs.CLIP_BOTTOM_KEY || key == Prefs.AI_KEY_RIGHT ||
+            key == Prefs.CUSTOM_STYLES || key == Prefs.CUSTOM_STYLE) applyLayout()
         forceRefresh()
     }
 
@@ -777,15 +780,28 @@ class KlavaIME : InputMethodService(), KeyboardView.Listener {
 
     // ================= раскладки и состояние =================
 
+    /**
+     * Раскладка букв с правками своего стиля (порядок клавиш и новые символы на них — см. [StyleApply]).
+     * Собирается через [LayoutFor] — тот же источник, что у редактора стиля: иначе правка, сделанная
+     * по одной сетке, встала бы на другой не на своё место.
+     */
+    private fun lettersLayout() = StyleApply.apply(
+        LayoutFor.letters(lang, prefs.layoutPrefs(clipKey())),
+        prefs.activeStyle, if (lang == Langs.RU) CustomStyle.RU else CustomStyle.EN)
+
+    private fun symbolsLayout(second: Boolean) = StyleApply.apply(
+        LayoutFor.symbols(lang, second, prefs.layoutPrefs(clipKey())),
+        prefs.activeStyle, if (second) CustomStyle.S2 else CustomStyle.S1)
+
     private fun applyLayout() {
         val v = kv ?: return
         v.lang = lang
         v.aiKeyRight = prefs.aiKeyRight
         v.layout = when (mode) {
-            Mode.LETTERS -> Layouts.letters(lang, prefs.altStyle, !prefs.langSwipe, prefs.lpSymbols, prefs.numberRow,
-                style3 = prefs.style3, doubles = prefs.doubleSymbols, clipboard = clipBottomKey())
-            Mode.SYMBOLS -> Layouts.symbols(lang, false, prefs.altStyle, clipKey())
-            Mode.SYMBOLS2 -> Layouts.symbols(lang, true, prefs.altStyle, clipKey())
+            Mode.LETTERS -> lettersLayout()
+            Mode.SYMBOLS -> symbolsLayout(false)
+            Mode.SYMBOLS2 -> symbolsLayout(true)
+
             Mode.NUMBER -> Layouts.numpad(lang, false)
             Mode.PHONE -> Layouts.numpad(lang, true)
             Mode.EMOJI -> Layouts.emoji(lang)
@@ -1695,6 +1711,8 @@ class KlavaIME : InputMethodService(), KeyboardView.Listener {
         }
         v.aiActions = aiActs.map { aiTitle(it) }
         v.aiColActions = aiTabs.map { tab -> tab.map { it.actions.toIntArray() } }
+        val (lastTab, lastCol) = prefs.aiLastShown
+        v.restoreAiShown(lastTab, lastCol)
         v.aiEmptyText = when {
             aiTabs.all { tab -> tab.all { it.model == null } } -> getString(R.string.ai_not_configured)
             aiActs.isEmpty() -> getString(R.string.ai_no_actions)
@@ -1703,15 +1721,27 @@ class KlavaIME : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onAiSolo(tab: Int, col: Int) {
+        if (tab < 0) {
+            // Возврат из режима одного столбца должен быть одной записью, чтобы view не
+            // пересчитывала текущую модель между сбросами разных вкладок.
+            val cur = prefs.aiSolo.map { -1 }
+            prefs.aiSolo = cur
+            kv?.aiSoloCols = cur
+            return
+        }
         val tabCols = if (aiTabs.isNotEmpty()) aiTabs.getOrNull(tab)?.size
             else aiTabs(prefs.aiModels).getOrNull(tab)?.size
         val cols = tabCols ?: return
         val solo = if (col in 0 until cols) col else -1
-        val cur = prefs.aiSolo.toMutableList()
+        val cur = prefs.aiSolo.map { -1 }.toMutableList()
         while (cur.size <= tab) cur.add(-1)
         cur[tab] = solo
         prefs.aiSolo = cur
-        kv?.aiSoloCols = cur
+        kv?.selectAiSolo(cur, tab)
+    }
+
+    override fun onAiShown(tab: Int, col: Int) {
+        prefs.aiLastShown = tab to col
     }
 
     override fun onAiSideChanged(right: Boolean, ids: List<String>) {
@@ -1882,9 +1912,7 @@ class KlavaIME : InputMethodService(), KeyboardView.Listener {
     @Volatile private var safeBusy = false
     private var pendingToSafe: Long? = null
 
-    private fun clipKey() = prefs.clipHistory || Brain.safe.exists()
-
-    private fun clipBottomKey() = clipKey() && prefs.clipBottomKey
+    private fun clipKey() = prefs.clipHistory || Brain.safeExists()
 
     /** Вход по отпечатку включён (узнаём в фоне: метаданные сейфа читаются с ключом телефона). */
     @Volatile private var safeBioKnown = false

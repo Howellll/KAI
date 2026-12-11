@@ -37,12 +37,55 @@ class Prefs(ctx: Context) {
     var showZones: Boolean get() = b(ZONES, true); set(v) = setB(ZONES, v)
     /** Зимнее оформление: падающий снег на фоне клавиатуры. Выключено по умолчанию. */
     var winter: Boolean get() = b(WINTER, false); set(v) = setB(WINTER, v)
-    var altStyle: Boolean get() = b(ALT_STYLE, true); set(v) = setB(ALT_STYLE, v)
+    var altStyle: Boolean get() = activeStyle?.alt ?: b(ALT_STYLE, true); set(v) = setB(ALT_STYLE, v)
     /** Стиль 3: стиль 2 с 🌐 между точкой и Enter, № рядом с # и цифрами с 5 на н…х (только при altStyle). По умолчанию включён. */
-    var style3: Boolean get() = b(STYLE3, true) && altStyle; set(v) = setB(STYLE3, v)
+    var style3: Boolean get() = activeStyle?.style3 ?: (b(STYLE3, true) && b(ALT_STYLE, true)); set(v) = setB(STYLE3, v)
     var styleIndex: Int
         get() = if (!b(ALT_STYLE, true)) 0 else if (b(STYLE3, true)) 2 else 1
-        set(v) { sp.edit().putBoolean(ALT_STYLE, v >= 1).putBoolean(STYLE3, v == 2).apply() }
+        set(v) { sp.edit().putBoolean(ALT_STYLE, v >= 1).putBoolean(STYLE3, v == 2).remove(CUSTOM_STYLE).apply() }
+
+    /**
+     * Свои стили (перестановка клавиш и новые символы на них) и выбранный из них.
+     * Цвета в стиль не входят: тема и акцент остаются общими настройками.
+     */
+    var customStyles: List<CustomStyle>
+        get() = StyleStore.decode(sp.getString(CUSTOM_STYLES, "").orEmpty())
+        set(v) = sp.edit().putString(CUSTOM_STYLES, StyleStore.encode(v)).apply()
+
+    /** id выбранного своего стиля; пусто — встроенный, по [styleIndex]. */
+    var customStyleId: String
+        get() = sp.getString(CUSTOM_STYLE, "").orEmpty()
+        set(v) = sp.edit().putString(CUSTOM_STYLE, v).apply()
+
+    /** Свой стиль, которым сейчас пользуются (null — встроенный). */
+    val activeStyle: CustomStyle? get() = customStyles.firstOrNull { it.id == customStyleId }
+
+    /**
+     * Завести новый стиль и сразу выбрать его. Вызывается только по «Сохранить» в редакторе: до этого
+     * стиль живёт лишь на том экране. id — из времени, чтобы не завести второй раз тот же; название
+     * и правки приходят снаружи (`Prefs` не знает строк интерфейса).
+     */
+    fun addStyle(now: Long, base: Int, title: String, forms: Map<String, FormEdit> = emptyMap()): CustomStyle {
+        val list = customStyles
+        var n = now
+        var id = "s${n.toString(36)}"
+        while (list.any { it.id == id }) { n++; id = "s${n.toString(36)}" }
+        val st = CustomStyle(id, title, base, forms)
+        customStyles = list + st
+        customStyleId = st.id
+        return st
+    }
+
+    fun saveStyle(s: CustomStyle) {
+        customStyles = customStyles.map { if (it.id == s.id) s else it }
+        customStyleId = s.id
+    }
+
+    fun removeStyle(id: String) {
+        customStyles = customStyles.filter { it.id != id }
+        if (customStyleId == id) customStyleId = ""
+    }
+
     var doubleSymbols: Boolean get() = b(DOUBLE_SYMBOLS, false); set(v) = setB(DOUBLE_SYMBOLS, v)
     /** Выключено по умолчанию: скопированное — личное, пусть владелец включит сам. */
     var clipHistory: Boolean get() = b(CLIP_HISTORY, false); set(v) = setB(CLIP_HISTORY, v)
@@ -58,6 +101,19 @@ class Prefs(ctx: Context) {
      * открывается кнопкой на клавиатуре символов, а нижний ряд — тесное место.
      */
     var clipBottomKey: Boolean get() = b(CLIP_BOTTOM_KEY, false); set(v) = setB(CLIP_BOTTOM_KEY, v)
+
+    /**
+     * Снимок настроек, от которых зависит сетка (см. [LayoutPrefs]): по нему собирают раскладку и клавиатура,
+     * и редактор стиля — поэтому редактор показывает ровно ту сетку, что под пальцами.
+     *
+     * @param safe заведён сейф: тогда 📋 нужна и при выключенной истории буфера (о сейфе знает только клавиатура)
+     */
+    fun layoutPrefs(safe: Boolean = false) = LayoutPrefs(
+        alt = altStyle, style3 = style3, langSwipe = langSwipe, symbols = lpSymbols,
+        numberRow = numberRow, doubles = doubleSymbols,
+        clipboard = clipHistory || safe, clipBottomKey = clipBottomKey,
+    )
+
     /**
      * Кнопка ИИ (а при выключенном ИИ — 😊) в полосе подсказок у правого края.
      * В режиме одной рукой не действует: там кнопка идёт за клавишами.
@@ -201,6 +257,14 @@ class Prefs(ctx: Context) {
         get() = sp.getString(AI_SOLO, "").orEmpty().split(',').mapNotNull { it.trim().toIntOrNull() }
         set(v) = sp.edit().putString(AI_SOLO, v.joinToString(",")).apply()
 
+    /** Последняя реально показанная модель формы ИИ: вкладка и столбец (-1 — вкладка с парой). */
+    var aiLastShown: Pair<Int, Int>
+        get() {
+            val p = sp.getString(AI_LAST_SHOWN, "").orEmpty().split(',')
+            return (p.getOrNull(0)?.toIntOrNull() ?: 0) to (p.getOrNull(1)?.toIntOrNull() ?: -1)
+        }
+        set(v) = sp.edit().putString(AI_LAST_SHOWN, "${v.first},${v.second}").apply()
+
     /** Выключение истории буфера стирает и закреплённое: в переносе это отметка, а не «нет истории». */
     var clipsOff: Boolean
         get() = sp.getBoolean(CLIPS_OFF, false)
@@ -272,12 +336,16 @@ class Prefs(ctx: Context) {
         NUMBER_ROW to numberRow, LP_SYMBOLS to lpSymbols, CLIP_BOTTOM_KEY to clipBottomKey,
         AI_KEY_RIGHT to aiKeyRight, REORDER to reorder,
         STYLE3 to b(STYLE3, true), DOUBLE_SYMBOLS to doubleSymbols,
+        // Свои стили — тем же текстом, что лежит в настройках, и id выбранного: без него стили приехали бы,
+        // но ни один не был бы выбран. В файле запись пойдёт типом «e» (переводы строк — в base64).
+        CUSTOM_STYLES to sp.getString(CUSTOM_STYLES, "").orEmpty(), CUSTOM_STYLE to customStyleId,
         AUTOCORRECT_LEVEL to autocorrectLevel, CLIP_TTL to clipTtlMin, ACCENT to accent,
         DELETE_WORDS_AFTER to deleteWordsAfter, DELETE_WORD_PAUSE to deleteWordPause, HEIGHT to height,
         KEY_GAP to keyGap, ONE_HAND to oneHand, THEME to theme, LANG to lang,
         AI_ENABLED to aiEnabled, AI_BASE_URL to aiBaseUrl, AI_MODELS to aiModelsRaw,
         AI_ACTIONS to sp.getString(AI_ACTIONS, "").orEmpty(), AI_TARGET_LANG to aiTargetLang,
         AI_TEMPERATURE to aiTemperature, AI_SOLO to sp.getString(AI_SOLO, "").orEmpty(),
+        AI_LAST_SHOWN to sp.getString(AI_LAST_SHOWN, "").orEmpty(),
         AI_SIDE_L to sp.getString(AI_SIDE_L, "").orEmpty(), AI_SIDE_R to sp.getString(AI_SIDE_R, "").orEmpty(),
         CLIPS_OFF to (sp.getBoolean(CLIPS_OFF, false) || !clipHistory),
     )
@@ -292,7 +360,7 @@ class Prefs(ctx: Context) {
         var n = 0
         for ((k, v) in m) when (k) {
             AI_ENABLED -> if (v is Boolean) { e.putBoolean(AI_ENABLED, v); n++ }
-            AI_BASE_URL, AI_ACTIONS, AI_SOLO, AI_SIDE_L, AI_SIDE_R ->
+            AI_BASE_URL, AI_ACTIONS, AI_SOLO, AI_LAST_SHOWN, AI_SIDE_L, AI_SIDE_R ->
                 if (v is String) { e.putString(k, v); n++ }
             AI_MODELS -> if (v is String) { e.putString(AI_MODELS, v); n++ } // сырая запись: содержит табуляции
             AI_TARGET_LANG -> if (v is String) { e.putString(AI_TARGET_LANG, v); n++ }
@@ -313,7 +381,20 @@ class Prefs(ctx: Context) {
         val known = exportSettings()
         val e = sp.edit()
         var n = 0
+        var picked: String? = null
         for ((k, v) in m) {
+            // Свои стили из чужого файла проходят тот же разбор, что и из настроек: мусор, лишние стили
+            // и переросшая длина отсеются, id проверятся. Пустой список не пишем — это «в файле стилей нет»,
+            // и стирать свои из-за этого незачем.
+            if (k == CUSTOM_STYLES) {
+                if (v is String) {
+                    val list = StyleStore.decode(v)
+                    if (list.isNotEmpty()) { e.putString(CUSTOM_STYLES, StyleStore.encode(list)); n++ }
+                }
+                continue
+            }
+            // Выбранный стиль — после списка: в файле он идёт сразу за стилями.
+            if (k == CUSTOM_STYLE) { if (v is String) picked = v; continue }
             val cur = known[k] ?: continue
             when {
                 cur is Boolean && v is Boolean -> e.putBoolean(k, v)
@@ -324,6 +405,10 @@ class Prefs(ctx: Context) {
             n++
         }
         e.apply()
+        val want = picked
+        // Выбор ставим, только если такой стиль приехал: id с другого телефона мог не приехать,
+        // а снимать выбор владельца из-за этого незачем.
+        if (want != null && customStyles.any { it.id == want }) { customStyleId = want; n++ }
         return n
     }
 
@@ -372,6 +457,8 @@ class Prefs(ctx: Context) {
         const val SWIPE = "swipe"
         const val ALT_STYLE = "alt_style"
         const val STYLE3 = "style3"
+        const val CUSTOM_STYLES = "custom_styles"
+        const val CUSTOM_STYLE = "custom_style"
         const val DOUBLE_SYMBOLS = "double_symbols"
         const val LANG_SWIPE = "lang_swipe"
         const val CLIP_HISTORY = "clip_history"
@@ -400,6 +487,7 @@ class Prefs(ctx: Context) {
         const val CLIPS_OFF = "clips_off"
         const val AI_ACTIONS = "ai_actions"
         const val AI_SOLO = "ai_solo"
+        const val AI_LAST_SHOWN = "ai_last_shown"
         const val AI_SIDE_L = "ai_side_left"
         const val AI_SIDE_R = "ai_side_right"
         const val AI_TEMPERATURE = "ai_temperature"

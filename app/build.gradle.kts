@@ -17,9 +17,9 @@ android {
         minSdk = 26
         targetSdk = 36
         // В GitHub Actions версия берётся из тега (v1.2 → 1.2), номер сборки — из номера запуска.
-        // Локальные сборки: 1.0.2 — текущая версия приложения.
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 3
-        versionName = System.getenv("GITHUB_REF_NAME")?.removePrefix("v") ?: "1.1.0"
+        // Локальные сборки: 1.2.2 — текущая версия приложения.
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 6
+        versionName = System.getenv("GITHUB_REF_NAME")?.removePrefix("v") ?: "1.2.2"
     }
 
     signingConfigs {

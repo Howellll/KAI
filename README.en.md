@@ -84,7 +84,7 @@ a wrong letter every 7 taps, smart zones - every 18: **2.5× fewer misses**.
   («пр**ви**ет») - the keyboard figures out which one you meant first, right away.
 - **Wrong-layout fix:** “ghbdtn” → “привет”, “руддщ” → “hello”, and the language switches by itself.
 - Move the cursor by sliding on the space bar; switch language with 🌐 or, optionally, a flick on space.
-- Two symbol styles - pick the one you're used to by its picture.
+- **Visual keyboard layout editor:** you can create your own character layout styles by moving buttons or reassigning them to other characters.
 - Likely-letter highlight: the keys you will probably press next glow faintly in the accent color, so they are easier to hit.
 - Four themes - pure black (AMOLED), dark, light and “System” (Material You) - and any accent color.
 - Emoji: search by name and keywords (Russian word forms included), emoji suggestions for the word you type, skin tones.

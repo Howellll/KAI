@@ -192,6 +192,8 @@ class SettingsActivity : Activity() {
     override fun onResume() {
         super.onResume()
         updateStatus()
+        // Вернулись из редактора стиля: список своих стилей мог измениться.
+        if (styleListDirty) { styleListDirty = false; refreshColors() }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -336,7 +338,7 @@ class SettingsActivity : Activity() {
             { prefs.winter }) { prefs.winter = it }
         item("look", "акцентный цвет акцент accent colour color") { accentChooser() }
         item("look", "положение кнопок ии ai смайлик слева справа край эмодзи position buttons emoji left right corner") { aiKeySideChooser() }
-        item("look", "стиль символов нижнего ряда запятая style symbols bottom row comma") { styleChooser() }
+        item("look", "стиль символов нижнего ряда запятая свой стиль свои стили раскладка клавиши переставить назначить символ style symbols bottom row comma layout keys rearrange assign symbol") { stylesChooser() }
         item("look", "высота клавиатуры размер height size") {
             slider(80, 120, prefs.height, null, { getString(R.string.st_height, it) }) { prefs.height = it }
         }
@@ -1320,34 +1322,91 @@ class SettingsActivity : Activity() {
         return box
     }
 
-    private fun styleChooser(): View {
+    /**
+     * Стиль раскладки — один пункт на всё: три встроенных и свои. Это одна и та же настройка (что стоит
+     * в нижнем ряду и что печатают клавиши), поэтому и выбор у неё общий: активен ровно один стиль,
+     * а свой отличается от встроенного только тем, что его можно переставлять.
+     *
+     * Выбор встроенного снимает выбор своего (см. [Prefs.styleIndex]): геттеры altStyle/style3 читают
+     * именно активный стиль, и двух «выбранных» быть не должно.
+     */
+    private fun stylesChooser(): View {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(12), 0, dp(12)) }
         box.addView(text(getString(R.string.st_style), 17f, Palette.text))
-        box.addView(text(getString(R.string.st_style_hint), 13.5f, Palette.secondary).apply { setPadding(0, dp(4), 0, 0) })
-        val cards = ArrayList<LinearLayout>()
+        box.addView(text(getString(R.string.st_style_hint), 13.5f, Palette.secondary)
+            .apply { setPadding(0, dp(4), 0, 0) })
+
+        val cards = ArrayList<Pair<String, LinearLayout>>()
+        val builtinMark = { i: Int -> prefs.customStyleId.isEmpty() && prefs.styleIndex == i }
         fun mark() {
-            for ((i, c) in cards.withIndex()) {
-                val on = i == prefs.styleIndex
+            for ((key, c) in cards) {
+                val on = if (key.startsWith("b:")) builtinMark(key.removePrefix("b:").toInt())
+                else prefs.customStyleId == key
                 c.background = GradientDrawable().apply {
                     setColor(Palette.surface2); cornerRadius = dp(14).toFloat()
                     setStroke(dp(2), if (on) Palette.accent else Color.TRANSPARENT)
                 }
             }
         }
-        for (i in 0..2) {
-            val card = LinearLayout(this).apply {
+        fun card(title: String, content: View): LinearLayout =
+            LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), dp(12), dp(12), dp(12))
+                setPadding(dp(12), dp(12), dp(12), dp(10))
                 layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) }
-                addView(text(getString(R.string.st_style_n, i + 1), 14f, Palette.text).apply { setPadding(0, 0, 0, dp(8)) })
-                addView(StylePreview(context, alt = i >= 1, style3 = i == 2))
-                setOnClickListener { prefs.styleIndex = i; mark() }
+                addView(text(title, 14f, Palette.text).apply { setPadding(0, 0, 0, dp(8)) })
+                addView(content)
             }
-            cards.add(card)
-            box.addView(card)
+
+        for (i in 0 until CustomStyle.BUILTIN) {
+            val c = card(getString(R.string.st_style_n, i + 1), StylePreview(this, alt = i >= 1, style3 = i == 2))
+            c.setOnClickListener { prefs.styleIndex = i; mark() }
+            cards.add("b:$i" to c)
+            box.addView(c)
+        }
+
+        box.addView(text(getString(R.string.st_style_mine), 17f, Palette.text)
+            .apply { setPadding(0, dp(22), 0, 0) })
+
+        for (s in prefs.customStyles) {
+            val c = card(s.title.ifBlank { getString(R.string.st_style_mine) }, StylePreview(this, alt = false, style = s))
+            c.setOnClickListener { prefs.styleIndex = s.base; prefs.customStyleId = s.id; mark() }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(6), 0, 0)
+            }
+            row.addView(link(getString(R.string.st_style_edit), Palette.accent) {
+                startActivityForResult(StyleEditorActivity.intent(this, s.id), REQ_STYLE)
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            row.addView(link(getString(R.string.st_style_delete), Palette.danger) { askDeleteStyle(s) })
+            c.addView(row)
+            cards.add(s.id to c)
+            box.addView(c)
         }
         mark()
+
+        // «+ Добавить стиль» только открывает редактор: сам стиль появится и выберется по «Сохранить».
+        val add = actionRow(getString(R.string.st_style_add), Palette.accent) {
+            if (prefs.customStyles.size >= CustomStyle.MAX) { toast(getString(R.string.st_style_max, CustomStyle.MAX)); return@actionRow }
+            startActivityForResult(StyleEditorActivity.intent(this), REQ_STYLE)
+        }
+        add.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) }
+        box.addView(add)
         return box
+    }
+
+    /** Список своих стилей изменился на другом экране: раздел перерисуем при возврате. */
+    private var styleListDirty = false
+
+    private fun askDeleteStyle(s: CustomStyle) {
+        android.app.AlertDialog.Builder(this, Palette.dialog)
+            .setTitle(getString(R.string.st_style_delete_q))
+            .setMessage(getString(R.string.st_style_delete_msg, s.title))
+            .setPositiveButton(getString(R.string.cf_delete)) { _, _ ->
+                prefs.removeStyle(s.id)
+                refreshColors()
+            }
+            .setNegativeButton(getString(R.string.cf_cancel), null)
+            .show()
     }
 
     private fun slider(min: Int, max: Int, value: Int, hint: String?, title: (Int) -> String,
@@ -1461,6 +1520,9 @@ class SettingsActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        // Редактор стиля возвращается без файла и без данных: важен сам факт возврата — стиль мог
+        // появиться, измениться или стать активным, и без перерисовки раздел показывал бы старое.
+        if (requestCode == REQ_STYLE) { styleListDirty = true; return }
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) { if (requestCode == REQ_EXPORT) exportPassword = null; return }
         when (requestCode) {
@@ -1621,6 +1683,7 @@ class SettingsActivity : Activity() {
         const val TIME_STEP = 50
         const val REQ_EXPORT = 41
         const val REQ_IMPORT = 42
+        const val REQ_STYLE = 43
         const val MAX_IMPORT = 32 shl 20
         const val STATE_SECTION = "section"
     }

@@ -25,6 +25,11 @@ class Key(
     val kind: KeyKind,
     val width: Float = 1f,
     val popup: List<String> = emptyList(),
+    /**
+     * Код клавиши во встроенной раскладке — до того, как свой стиль дал ей другой символ.
+     * По нему стиль и узнаёт «свою» клавишу: у переименованной клавиши [code] уже другой.
+     */
+    val src: Int = code,
 ) {
     var vx = 0f; var vy = 0f; var vw = 0f; var vh = 0f
 
@@ -322,6 +327,83 @@ object Layouts {
         val units = 10f
         val row = listOf(fn(lang.abc, Code.LETTERS, 1.5f), space(7f), fn("del", Code.DELETE, 1.5f))
         return KbLayout(Mode.EMOJI, listOf(row), units)
+    }
+}
+
+/**
+ * Настройки, от которых зависит состав сетки: ряд цифр, символы на долгом нажатии, 🌐, 📋, двойные
+ * символы. Их читают одним снимком и клавиатура, и редактор своего стиля: правка, сделанная по одной
+ * сетке, на другой встала бы не на своё место — и стиль выглядел бы сломанным.
+ *
+ * `data class` — чтобы карточка встроенного стиля могла взять снимок владельца и подменить в нём alt/style3
+ * ([copy]): у встроенных стилей разница только в них (см. [StylePreview]).
+ */
+data class LayoutPrefs(
+    val alt: Boolean = true,
+    val style3: Boolean = true,
+    /** Язык меняется свайпом по пробелу — тогда 🌐 на клавиатуре нет. */
+    val langSwipe: Boolean = false,
+    /** Символы долгим нажатием на буквах (настройка lpSymbols). */
+    val symbols: Boolean = false,
+    val numberRow: Boolean = false,
+    val doubles: Boolean = false,
+    /** Есть что показать в буфере (история включена или заведён сейф) — кнопка 📋 нужна. */
+    val clipboard: Boolean = false,
+    /** 📋 в нижнем ряду букв. */
+    val clipBottomKey: Boolean = false,
+)
+
+/**
+ * Раскладка такая, какой её видит владелец: единственное место, где из настроек собирается сетка.
+ * Им пользуются и клавиатура, и редактор стиля — поэтому редактор показывает ровно то, что человек
+ * видит под пальцами (см. [Prefs.layoutPrefs]).
+ */
+object LayoutFor {
+    /**
+     * @param base основа своего стиля (0, 1 или 2): alt и style3 берутся из неё — редактор правит именно
+     *   эту основу; null — активный стиль владельца. Остальное — всегда из настроек.
+     */
+    fun letters(lang: Lang, p: LayoutPrefs, base: Int? = null): KbLayout = Layouts.letters(
+        lang,
+        base?.let { it >= 1 } ?: p.alt,
+        globe = !p.langSwipe,
+        symbols = p.symbols,
+        numberRow = p.numberRow,
+        style3 = base?.let { it == 2 } ?: p.style3,
+        doubles = p.doubles,
+        clipboard = p.clipboard && p.clipBottomKey,
+    )
+
+    /** Символы: [second] — вторая страница («?123» → «#+=»). */
+    fun symbols(lang: Lang, second: Boolean, p: LayoutPrefs, base: Int? = null): KbLayout =
+        Layouts.symbols(lang, second, base?.let { it >= 1 } ?: p.alt, clipboard = p.clipboard)
+}
+
+/**
+ * Подпись клавиши на экране: служебные — значком, ⏎ — словом действия, пробел — языком.
+ *
+ * Одно правило на клавиатуру и на редактор стиля. Раньше в редакторе ⏎ был значком, а пробел — пустым
+ * местом, и сетка редактора выглядела не так, как та, что под пальцами: ширины у них одни и те же
+ * (подпись их не меняет — [KeyboardView] только уменьшает кегль), а глазами это не проверить.
+ */
+object KeyLabel {
+    /** Подпись ⏎ при неизвестном действии поля — как в обычном поле ввода (так же решает `KlavaIME.updateEnter`). */
+    fun enter(lang: Lang?): String = if (lang == Langs.EN) "Done" else "Готово"
+
+    /**
+     * @param lang язык раскладки; null — у символьных форм, где пробел на клавиатуре подписи не имеет.
+     * @param enter подпись ⏎: на клавиатуре она зависит от действия поля («Найти», «Отпр.»), в редакторе
+     *   действия ещё нет — берётся обычное «Готово».
+     */
+    fun shown(k: Key, lang: Lang?, enter: String = enter(lang)): String = when (k.code) {
+        Code.LANG -> "🌐"
+        Code.ENTER -> enter
+        Code.EMOJI -> "☺"
+        Code.SHIFT -> "⇧"
+        Code.DELETE -> "⌫"
+        Code.CLIPBOARD -> "📋"
+        Code.SPACE -> lang?.title ?: ""
+        else -> k.label
     }
 }
 
